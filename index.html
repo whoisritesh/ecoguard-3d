@@ -1,0 +1,1165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>EcoGuard 3D - Planetary Biosphere Defense & Spatial Intelligence</title>
+  
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- MapLibre GL v5+ for True 3D Spherical Globe Projection -->
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/5.12.0/maplibre-gl.css" rel="stylesheet" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/5.12.0/maplibre-gl.js"></script>
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <!-- jsPDF for Report Generation -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+  <style>
+    #map { height: calc(100vh - 4.5rem); width: 100%; z-index: 1; background: radial-gradient(circle, #090d16 0%, #020408 100%); }
+    .maplibregl-popup-content {
+      background: #0f172a !important;
+      color: #f8fafc !important;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 11px;
+      box-shadow: 0 15px 30px -5px rgba(0, 0, 0, 0.7);
+    }
+    .maplibregl-popup-anchor-bottom .maplibregl-popup-tip {
+      border-top-color: #0f172a !important;
+    }
+    .marker-3d-pin {
+      cursor: pointer;
+      transform: translate(-50%, -50%);
+      transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .marker-3d-pin:hover {
+      transform: translate(-50%, -50%) scale(1.3);
+    }
+    .drone-marker {
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans flex flex-col h-screen overflow-hidden">
+
+  <!-- Top Navigation -->
+  <header class="h-18 bg-slate-900/90 backdrop-blur-md border-b border-slate-800 px-6 py-3 flex items-center justify-between z-10 shrink-0">
+    <div class="flex items-center space-x-3">
+      <div class="p-2 bg-emerald-600 rounded-lg text-white shadow-lg shadow-emerald-900/50">
+        <i data-lucide="globe-2" class="w-6 h-6"></i>
+      </div>
+      <div>
+        <h1 class="text-xl font-bold tracking-tight text-white flex items-center gap-2">
+          EcoGuard <span class="text-xs bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 px-2 py-0.5 rounded-full font-mono">3D Spherical Globe</span>
+        </h1>
+        <p class="text-xs text-slate-400">Planetary Biosurveillance, Temporal Modeling & Autonomous Aerial Interception</p>
+      </div>
+    </div>
+
+    <!-- Live Global GBIF Search -->
+    <div class="hidden md:flex items-center bg-slate-950/80 border border-slate-800 rounded-lg px-3 py-1.5 w-[420px] focus-within:border-emerald-500 transition">
+      <i data-lucide="search" class="w-4 h-4 text-slate-400 mr-2 shrink-0"></i>
+      <input type="text" id="gbif-search-input" placeholder="Query taxon globally (e.g., Kudzu, Solenopsis, Ailanthus)..." class="bg-transparent text-xs w-full text-slate-200 focus:outline-none" onkeydown="if(event.key === 'Enter') searchGBIF()">
+      <button onclick="searchGBIF()" id="search-btn" class="ml-2 text-xs bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1 rounded transition shrink-0 font-medium">Scan Globe</button>
+    </div>
+
+    <div class="flex items-center gap-4">
+      <div class="text-right hidden sm:block">
+        <div class="text-xs text-slate-400">Projection Mode</div>
+        <div id="drone-status-header" class="text-sm font-semibold text-cyan-400 font-mono flex items-center gap-1.5 justify-end">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span> 3D Earth Globe
+        </div>
+      </div>
+      <button onclick="toggleSightingsModal()" class="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white font-medium px-4 py-2 rounded-lg text-sm transition shadow-lg shadow-emerald-900/40">
+        <i data-lucide="plus-circle" class="w-4 h-4"></i>
+        <span>Report Sighting</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Content Grid -->
+  <div class="flex flex-1 overflow-hidden relative">
+    
+    <!-- Geospatial 3D Map View -->
+    <div class="flex-1 relative">
+      <div id="map"></div>
+      
+      <!-- Base Layer & Drone Toggle Controls -->
+      <div class="absolute top-6 left-6 z-[1000] bg-slate-900/90 backdrop-blur-md border border-slate-800 p-2 rounded-xl shadow-2xl flex gap-2">
+        <button onclick="switchBaseLayer('satellite')" id="btn-layer-sat" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white transition flex items-center gap-1.5">
+          <i data-lucide="globe" class="w-3.5 h-3.5"></i> 3D Satellite Globe
+        </button>
+        <button onclick="switchBaseLayer('dark')" id="btn-layer-dark" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700 transition flex items-center gap-1.5">
+          <i data-lucide="map" class="w-3.5 h-3.5"></i> Tactical Dark Globe
+        </button>
+        <button onclick="toggleDroneFlight()" id="btn-drone-toggle" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600/30 border border-cyan-500/40 text-cyan-300 hover:bg-cyan-600/50 transition flex items-center gap-1.5">
+          <i data-lucide="plane" class="w-3.5 h-3.5"></i> Drone Patrol Path
+        </button>
+      </div>
+
+      <!-- Temporal 4D Timeline Slider (Bottom Center) -->
+      <div class="absolute bottom-6 left-1/2 -translate-x-1/2 z-[1000] bg-slate-900/95 backdrop-blur-md border border-slate-800 px-6 py-3.5 rounded-2xl shadow-2xl flex items-center gap-4 w-[520px]">
+        <div class="shrink-0 flex items-center gap-2">
+          <i data-lucide="history" class="w-4 h-4 text-emerald-400"></i>
+          <div>
+            <div class="text-[10px] uppercase font-bold text-slate-400">Temporal Vector</div>
+            <div id="timeline-year-label" class="text-sm font-mono font-bold text-emerald-400">Year 2026 (Live)</div>
+          </div>
+        </div>
+        <div class="flex-1 space-y-1">
+          <input type="range" id="timeline-slider" min="2012" max="2026" step="1" value="2026" class="w-full accent-emerald-500 cursor-pointer" oninput="handleTimelineChange(this.value)">
+          <div class="flex justify-between text-[10px] font-mono text-slate-400">
+            <span>2012</span>
+            <span>2016</span>
+            <span>2020</span>
+            <span>2024</span>
+            <span class="text-emerald-400 font-bold">2026</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3D Camera Controls (Bottom Left) -->
+      <div class="absolute bottom-6 left-6 z-[1000] bg-slate-900/95 backdrop-blur-md border border-slate-800 p-4 rounded-xl shadow-2xl flex flex-col gap-3 min-w-[280px]">
+        <div>
+          <div class="text-[11px] font-semibold text-slate-300 uppercase tracking-wider flex items-center justify-between">
+            <span>Globe Perspective</span>
+            <span id="pitch-indicator" class="text-[10px] text-emerald-400 font-mono">3D Sphere</span>
+          </div>
+          <div class="flex gap-2 mt-2">
+            <button onclick="spinGlobe()" class="cam-btn bg-emerald-600 text-xs px-3 py-1.5 rounded-md font-medium text-white transition flex-1" id="btn-spin">Auto Rotate</button>
+            <button onclick="resetOrientation()" class="bg-slate-800 hover:bg-slate-700 text-xs px-3 py-1.5 rounded-md text-slate-300 transition" title="Reset North"><i data-lucide="compass" class="w-3.5 h-3.5 mx-auto"></i></button>
+          </div>
+        </div>
+
+        <div class="border-t border-slate-800 pt-2.5 space-y-2">
+          <div class="flex justify-between text-xs text-slate-400">
+            <span>Spread Horizon Simulation</span>
+            <span id="forecast-label" class="text-[10px] text-amber-400 font-mono">Present Day</span>
+          </div>
+          <div class="flex gap-2">
+            <button onclick="updateForecast('current')" class="forecast-btn bg-emerald-600 text-xs px-3 py-1 rounded-md font-medium text-white transition flex-1" id="btn-current">Present</button>
+            <button onclick="updateForecast('1yr')" class="forecast-btn bg-slate-800 hover:bg-slate-700 text-xs px-3 py-1 rounded-md font-medium text-slate-300 transition flex-1" id="btn-1yr">+1 Year</button>
+            <button onclick="updateForecast('3yr')" class="forecast-btn bg-slate-800 hover:bg-slate-700 text-xs px-3 py-1 rounded-md font-medium text-slate-300 transition flex-1" id="btn-3yr">+3 Years</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Analytics, Proximity Radar & Telemetry Sidebar -->
+    <aside class="w-96 bg-slate-900 border-l border-slate-800 flex flex-col h-full z-10">
+      
+      <div class="flex border-b border-slate-800 text-xs font-semibold">
+        <button onclick="switchTab('profile')" id="tab-profile" class="flex-1 py-3 text-center border-b-2 border-emerald-500 text-emerald-400 bg-slate-800/40">Sighting</button>
+        <button onclick="switchTab('telemetry')" id="tab-telemetry" class="flex-1 py-3 text-center border-b-2 border-transparent text-slate-400 hover:text-slate-200">IoT Probes</button>
+        <button onclick="switchTab('simulator')" id="tab-simulator" class="flex-1 py-3 text-center border-b-2 border-transparent text-slate-400 hover:text-slate-200">Sandbox</button>
+        <button onclick="switchTab('mitigation')" id="tab-mitigation" class="flex-1 py-3 text-center border-b-2 border-transparent text-slate-400 hover:text-slate-200">Playbook</button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-4 space-y-4">
+        
+        <!-- PANEL 1: Species Detection Profile & Proximity Radar -->
+        <div id="panel-profile" class="space-y-4">
+          <div class="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-3">
+            <div class="flex justify-between items-start">
+              <div>
+                <span id="species-category" class="text-[10px] font-mono text-emerald-400 bg-emerald-950/80 px-2 py-0.5 rounded border border-emerald-800/50">Aggressive Vine</span>
+                <h3 id="species-name" class="text-base font-bold text-white mt-1">Kudzu (Pueraria montana)</h3>
+                <p id="species-common" class="text-xs text-slate-400 italic">"The vine that ate the South"</p>
+              </div>
+              <span id="species-score" class="bg-red-500/20 text-red-400 border border-red-500/30 text-xs font-bold px-2 py-1 rounded">Score: 94</span>
+            </div>
+
+            <div class="bg-slate-900 p-2.5 rounded-lg border border-slate-800 text-xs flex items-center gap-2">
+              <i data-lucide="map-pin" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+              <div>
+                <span class="text-slate-400 block text-[10px] uppercase">Identified Region</span>
+                <span id="location-name" class="font-semibold text-slate-100">Alpharetta, Georgia, USA</span>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 text-xs">
+              <div class="bg-slate-900 p-2.5 rounded-lg border border-slate-800/80">
+                <span class="text-slate-400 block text-[10px] uppercase">3D Extrusion Height</span>
+                <span id="col-height" class="font-semibold text-emerald-400 font-mono">23,500m Altitude</span>
+              </div>
+              <div class="bg-slate-900 p-2.5 rounded-lg border border-slate-800/80">
+                <span class="text-slate-400 block text-[10px] uppercase">Terrain / Biome</span>
+                <span id="biome-risk" class="font-semibold text-slate-200">Montane Forest Canopy</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Proximity Threat Radar -->
+          <div class="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-3">
+            <h4 class="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center justify-between">
+              <span class="flex items-center gap-2"><i data-lucide="radar" class="w-4 h-4 text-cyan-400 animate-spin"></i> Proximity Threat Radar</span>
+              <span class="text-[10px] font-mono text-cyan-400 bg-cyan-950/80 px-2 py-0.5 rounded border border-cyan-800/50">GIS Buffer</span>
+            </h4>
+
+            <div class="space-y-2 text-xs">
+              <div class="flex justify-between items-center bg-slate-900/80 p-2 rounded border border-slate-800">
+                <span class="text-slate-300 flex items-center gap-1.5"><i data-lucide="droplet" class="w-3.5 h-3.5 text-blue-400"></i> Water Basin / Reservoir:</span>
+                <span id="radar-water" class="font-mono text-amber-400 font-bold">4.2 km (Critical)</span>
+              </div>
+              <div class="flex justify-between items-center bg-slate-900/80 p-2 rounded border border-slate-800">
+                <span class="text-slate-300 flex items-center gap-1.5"><i data-lucide="wheat" class="w-3.5 h-3.5 text-yellow-400"></i> Prime Agricultural Buffer:</span>
+                <span id="radar-agri" class="font-mono text-red-400 font-bold">1.8 km (Breached)</span>
+              </div>
+              <div class="flex justify-between items-center bg-slate-900/80 p-2 rounded border border-slate-800">
+                <span class="text-slate-300 flex items-center gap-1.5"><i data-lucide="trees" class="w-3.5 h-3.5 text-emerald-400"></i> National Wildlife Reserve:</span>
+                <span id="radar-park" class="font-mono text-emerald-400 font-bold">12.5 km (Safe)</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Calculated Damage Forecast -->
+          <div class="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-3">
+            <h4 class="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2">
+              <i data-lucide="trending-up" class="w-4 h-4 text-amber-400"></i> Impact Forecast
+            </h4>
+            
+            <div class="space-y-3">
+              <div>
+                <div class="flex justify-between text-xs text-slate-400 mb-1">
+                  <span>Native Biodiversity Threat</span>
+                  <span id="threat-pct" class="text-red-400 font-bold">88%</span>
+                </div>
+                <div class="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
+                  <div id="threat-bar" class="bg-red-500 h-full w-[88%] transition-all duration-500"></div>
+                </div>
+              </div>
+
+              <div>
+                <div class="flex justify-between text-xs text-slate-400 mb-1">
+                  <span>Est. Annual Economic Loss</span>
+                  <span id="crop-loss-val" class="text-amber-400 font-bold">$1.4M / year</span>
+                </div>
+                <div class="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
+                  <div id="crop-bar" class="bg-amber-500 h-full w-[65%] transition-all duration-500"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- PANEL 2: Dynamic Location-Specific IoT Probes -->
+        <div id="panel-telemetry" class="space-y-4 hidden">
+          <div class="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-4">
+            <div class="flex items-center justify-between">
+              <h4 class="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+                <i data-lucide="radio" class="w-4 h-4 text-emerald-400 animate-pulse"></i> Live Probe Cluster (<span id="probe-cluster-id">#SN-892</span>)
+              </h4>
+              <span class="text-[10px] font-mono bg-emerald-950/80 text-emerald-400 border border-emerald-800/50 px-2 py-0.5 rounded">99.4% Link</span>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3 text-xs">
+              <div class="bg-slate-900 p-3 rounded-lg border border-slate-800">
+                <div class="text-slate-400 text-[10px] uppercase">Soil Moisture (VWC)</div>
+                <div id="probe-moisture" class="text-lg font-bold font-mono text-cyan-400 mt-1">38.4%</div>
+                <span id="probe-moisture-sub" class="text-[10px] text-slate-400">Optimal vegetative seedbed</span>
+              </div>
+              <div class="bg-slate-900 p-3 rounded-lg border border-slate-800">
+                <div class="text-slate-400 text-[10px] uppercase">Soil Acidity</div>
+                <div id="probe-ph" class="text-lg font-bold font-mono text-emerald-400 mt-1">6.2 pH</div>
+                <span id="probe-ph-sub" class="text-[10px] text-slate-400">High rhizome tolerance</span>
+              </div>
+              <div class="bg-slate-900 p-3 rounded-lg border border-slate-800">
+                <div class="text-slate-400 text-[10px] uppercase">Canopy Temp</div>
+                <div id="probe-temp" class="text-lg font-bold font-mono text-amber-400 mt-1">28.2°C</div>
+                <span id="probe-temp-sub" class="text-[10px] text-slate-400">+2.1°C thermal bias</span>
+              </div>
+              <div class="bg-slate-900 p-3 rounded-lg border border-slate-800">
+                <div class="text-slate-400 text-[10px] uppercase">Spore Density</div>
+                <div id="probe-spore" class="text-lg font-bold font-mono text-red-400 mt-1">840 / m³</div>
+                <span id="probe-spore-sub" class="text-[10px] text-red-400 font-semibold">Active spore dispersal</span>
+              </div>
+            </div>
+
+            <div class="p-3 bg-slate-900 rounded-lg border border-slate-800 text-[11px] text-slate-300">
+              <span class="text-emerald-400 font-semibold">Bioclimatic Analysis:</span> <span id="probe-analysis-text">High ambient soil moisture and neutral pH indicate accelerated secondary germ emergence over the next 14 days.</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- PANEL 3: What-If Simulation Sandbox -->
+        <div id="panel-simulator" class="space-y-4 hidden">
+          <div class="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-4">
+            <div class="flex items-center justify-between">
+              <h4 class="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+                <i data-lucide="sliders" class="w-4 h-4 text-emerald-400"></i> Topographic Stress Multiplier
+              </h4>
+              <button onclick="resetSimulation()" class="text-[10px] text-slate-400 hover:text-white underline">Reset</button>
+            </div>
+
+            <div class="space-y-1">
+              <div class="flex justify-between text-xs">
+                <span class="text-slate-400">Temperature Anomaly:</span>
+                <span id="temp-val" class="font-mono text-emerald-400 font-bold">+0.0°C</span>
+              </div>
+              <input type="range" id="temp-slider" min="0" max="4.5" step="0.5" value="0" class="w-full accent-emerald-500 cursor-pointer" oninput="runSimulation()">
+            </div>
+
+            <div class="space-y-1">
+              <div class="flex justify-between text-xs">
+                <span class="text-slate-400">Elevation Slope Corridor:</span>
+                <span id="precip-val" class="font-mono text-cyan-400 font-bold">+0%</span>
+              </div>
+              <input type="range" id="precip-slider" min="-30" max="50" step="10" value="0" class="w-full accent-cyan-500 cursor-pointer" oninput="runSimulation()">
+            </div>
+          </div>
+
+          <div class="bg-slate-950 p-4 rounded-xl border border-emerald-900/50 space-y-3 bg-emerald-950/10">
+            <div class="text-xs font-bold text-emerald-400 uppercase tracking-wider flex items-center gap-1.5">
+              <i data-lucide="activity" class="w-4 h-4"></i> 3D Globe Vector Projection
+            </div>
+            <div class="grid grid-cols-2 gap-2 text-xs">
+              <div class="bg-slate-900/80 p-2.5 rounded-lg border border-slate-800">
+                <span class="text-slate-400 block text-[10px] uppercase">Terrain Height Extrusion</span>
+                <span id="sim-height" class="font-semibold text-amber-300 font-mono">+0m Gain</span>
+              </div>
+              <div class="bg-slate-900/80 p-2.5 rounded-lg border border-slate-800">
+                <span class="text-slate-400 block text-[10px] uppercase">Economic Risk</span>
+                <span id="sim-loss" class="font-semibold text-red-400">$1.40M / yr</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- PANEL 4: Mitigation Playbook -->
+        <div id="panel-mitigation" class="space-y-4 hidden">
+          <div class="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-3">
+            <h4 class="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2">
+              <i data-lucide="clipboard-check" class="w-4 h-4 text-emerald-400"></i> Evidence-Based Mitigation
+            </h4>
+            
+            <ul id="mitigation-steps" class="text-xs space-y-2.5 text-slate-300">
+              <li class="flex items-start gap-2">
+                <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400 shrink-0 mt-0.5"></i>
+                <span id="phase-1"><strong>Phase 1 (Immediate):</strong> Mechanical root-crown severing along satellite-mapped contours.</span>
+              </li>
+              <li class="flex items-start gap-2">
+                <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400 shrink-0 mt-0.5"></i>
+                <span id="phase-2"><strong>Phase 2 (Biocontrol):</strong> Autonomous drone-delivered target-specific biological agents.</span>
+              </li>
+              <li class="flex items-start gap-2">
+                <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400 shrink-0 mt-0.5"></i>
+                <span id="phase-3"><strong>Phase 3 (Follow-up):</strong> Reseed zone with native soil-binding flora.</span>
+              </li>
+            </ul>
+
+            <button onclick="downloadPDFReport()" class="w-full mt-2 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs py-2.5 rounded-lg transition flex items-center justify-center gap-2 shadow-lg shadow-emerald-900/40">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i> Export 3D Dispatch Brief (.PDF)
+            </button>
+          </div>
+        </div>
+
+      </div>
+    </aside>
+
+  </div>
+
+  <!-- Sighting Modal -->
+  <div id="modal" class="fixed inset-0 bg-black/75 backdrop-blur-sm z-[2000] hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg p-6 space-y-4 shadow-2xl">
+      <div class="flex justify-between items-center">
+        <h3 class="text-lg font-bold text-white flex items-center gap-2">
+          <i data-lucide="camera" class="w-5 h-5 text-emerald-400"></i> Field Observation & AI Scan
+        </h3>
+        <button onclick="toggleSightingsModal()" class="text-slate-400 hover:text-white">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="border-2 border-dashed border-slate-700 hover:border-emerald-500/50 bg-slate-950/60 rounded-xl p-4 text-center cursor-pointer transition relative" onclick="document.getElementById('image-upload').click()">
+        <input type="file" id="image-upload" accept="image/*" class="hidden" onchange="handleImageClassifier(event)" />
+        <div id="ai-upload-placeholder" class="space-y-1">
+          <i data-lucide="scan-line" class="w-8 h-8 text-emerald-400 mx-auto"></i>
+          <p class="text-xs text-slate-300 font-medium">Upload specimen photo for satellite AI alignment</p>
+          <p class="text-[10px] text-slate-500">Auto-extracts taxonomy and projects 3D globe pillar</p>
+        </div>
+        <div id="ai-loading" class="hidden text-xs text-emerald-400 py-2 font-mono flex items-center justify-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span> Analyzing bio-structure...
+        </div>
+      </div>
+
+      <form id="sighting-form" onsubmit="handleFormSubmit(event)" class="space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-400 mb-1">Species Name</label>
+          <input type="text" id="input-species" required placeholder="e.g. Japanese Knotweed, Emerald Ash Borer" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-emerald-500" />
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-400 mb-1">Latitude</label>
+            <input type="number" step="any" id="input-lat" required value="34.0522" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-emerald-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-400 mb-1">Longitude</label>
+            <input type="number" step="any" id="input-lng" required value="-84.2437" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-emerald-500" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-400 mb-1">Outbreak Severity</label>
+          <select id="input-density" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-emerald-500">
+            <option value="Isolated">Isolated Patch (&lt; 10 sq meters)</option>
+            <option value="Moderate">Moderate Colony (10 - 100 sq meters)</option>
+            <option value="Severe" selected>Severe Infestation (&gt; 100 sq meters)</option>
+          </select>
+        </div>
+
+        <div class="pt-2 flex justify-end gap-2">
+          <button type="button" onclick="toggleSightingsModal()" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-lg text-sm font-medium hover:bg-slate-700">Cancel</button>
+          <button type="submit" class="px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm font-medium hover:bg-emerald-500 shadow-lg shadow-emerald-900/40">Register 3D Node</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    lucide.createIcons();
+
+    // 3D Hybrid Satellite Style with Globe Projection Config
+    const hybridSatelliteStyle = {
+      version: 8,
+      projection: { type: 'globe' },
+      sources: {
+        'satellite-tiles': {
+          type: 'raster',
+          tiles: [
+            'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
+          ],
+          tileSize: 256,
+          attribution: '&copy; Esri, Earthstar Geographics'
+        },
+        'reference-labels': {
+          type: 'raster',
+          tiles: [
+            'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'
+          ],
+          tileSize: 256
+        }
+      },
+      layers: [
+        {
+          id: 'satellite-layer',
+          type: 'raster',
+          source: 'satellite-tiles',
+          minzoom: 0,
+          maxzoom: 22
+        },
+        {
+          id: 'labels-layer',
+          type: 'raster',
+          source: 'reference-labels',
+          minzoom: 0,
+          maxzoom: 22
+        }
+      ]
+    };
+
+    const darkStyle = {
+      version: 8,
+      projection: { type: 'globe' },
+      sources: {
+        'carto-dark': {
+          type: 'raster',
+          tiles: [
+            'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png'
+          ],
+          tileSize: 256
+        }
+      },
+      layers: [
+        {
+          id: 'dark-layer',
+          type: 'raster',
+          source: 'carto-dark',
+          minzoom: 0,
+          maxzoom: 22
+        }
+      ]
+    };
+
+    // Outbreak Dataset
+    let activeSightings = [
+      {
+        id: "loc-1",
+        year: 2012,
+        lat: 34.0522,
+        lng: -84.2437,
+        location: "Alpharetta, Georgia, USA",
+        name: "Kudzu (Pueraria montana)",
+        common: "The vine that ate the South",
+        category: "Aggressive Vine",
+        score: 94,
+        growth: "Up to 30 cm/day",
+        biome: "Montane Forest Canopy",
+        threatPct: 88,
+        cropLossMillions: 1.4,
+        density: "Severe",
+        waterDist: "4.2 km (Critical)",
+        agriDist: "1.8 km (Breached)",
+        parkDist: "12.5 km (Safe)",
+        phases: [
+          "<strong>Phase 1 (Immediate):</strong> Mechanical root-crown severing along satellite-mapped contours.",
+          "<strong>Phase 2 (Biocontrol):</strong> Autonomous drone-delivered target-specific biological agents.",
+          "<strong>Phase 3 (Follow-up):</strong> Reseed zone with native soil-binding flora."
+        ]
+      },
+      {
+        id: "loc-2",
+        year: 2018,
+        lat: 34.2200,
+        lng: -84.4500,
+        location: "Canton, Georgia, USA",
+        name: "Spotted Lanternfly (Lycorma delicatula)",
+        common: "Sap-feeding planthopper",
+        category: "Invasive Pest",
+        score: 87,
+        growth: "Rapid Swarm Clustered",
+        biome: "Valley Orchards & Hardwoods",
+        threatPct: 76,
+        cropLossMillions: 3.2,
+        density: "Moderate",
+        waterDist: "8.1 km (Nominal)",
+        agriDist: "0.6 km (Severe Risk)",
+        parkDist: "5.4 km (Vulnerable)",
+        phases: [
+          "<strong>Phase 1 (Immediate):</strong> Scrape and destroy egg masses across satellite-identified forest fringes.",
+          "<strong>Phase 2 (Trap Trees):</strong> Establish tree-of-heaven sticky traps along perimeter borders.",
+          "<strong>Phase 3 (Containment):</strong> Mandatory quarantine on agricultural transit."
+        ]
+      },
+      {
+        id: "loc-3",
+        year: 2022,
+        lat: 33.8500,
+        lng: -84.1000,
+        location: "Stone Mountain, Georgia, USA",
+        name: "Giant Hogweed (Heracleum mantegazzianum)",
+        common: "Phototoxic perennial weed",
+        category: "Toxic Flora",
+        score: 91,
+        growth: "Up to 5 meters tall",
+        biome: "Riparian Basin Corridors",
+        threatPct: 64,
+        cropLossMillions: 0.42,
+        density: "Isolated",
+        waterDist: "0.4 km (Contamination Risk)",
+        agriDist: "6.2 km (Safe)",
+        parkDist: "1.1 km (High Risk)",
+        phases: [
+          "<strong>Phase 1 (Hazard Control):</strong> Full PPE excavation of deep taproots along riverbanks.",
+          "<strong>Phase 2 (Seed Blocking):</strong> Bag and incinerate all flowerheads prior to dehiscence.",
+          "<strong>Phase 3 (Monitoring):</strong> Multi-spectral satellite re-survey every 6 months."
+        ]
+      }
+    ];
+
+    let currentSelectedSighting = activeSightings[0];
+    let markerElements = [];
+    let droneMarker = null;
+    let droneAnimationId = null;
+    let isDroneActive = true;
+    let selectedYear = 2026;
+    let isSpinning = false;
+    let spinAnimationId = null;
+
+    // Initialize MapLibre in Globe Projection
+    const map = new maplibregl.Map({
+      container: 'map',
+      style: hybridSatelliteStyle,
+      center: [-40, 25],
+      zoom: 1.8,
+      pitch: 0,
+      bearing: 0,
+      antialias: true
+    });
+
+    map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
+
+    function getFilteredSightings() {
+      return activeSightings.filter(s => s.year <= selectedYear);
+    }
+
+    function createGeoJSONFeatures() {
+      const features = [];
+      const currentZoom = map.getZoom ? map.getZoom() : 1.8;
+      let radius = currentZoom < 4 ? 2.5 : currentZoom < 7 ? 0.4 : 0.035;
+
+      getFilteredSightings().forEach(s => {
+        const isSelected = s.id === currentSelectedSighting.id;
+        const points = 16;
+        const coords = [];
+
+        for (let i = 0; i < points; i++) {
+          const angle = (i / points) * (2 * Math.PI);
+          coords.push([
+            s.lng + (radius * Math.cos(angle)),
+            s.lat + (radius * 0.8 * Math.sin(angle))
+          ]);
+        }
+        coords.push(coords[0]);
+
+        features.push({
+          type: 'Feature',
+          properties: {
+            id: s.id,
+            height: s.score * 250,
+            base: 0,
+            color: isSelected ? '#10b981' : '#ef4444'
+          },
+          geometry: {
+            type: 'Polygon',
+            coordinates: [coords]
+          }
+        });
+      });
+
+      return {
+        type: 'FeatureCollection',
+        features: features
+      };
+    }
+
+    function setupLayers() {
+      if (!map.getSource('outbreaks-3d')) {
+        map.addSource('outbreaks-3d', {
+          type: 'geojson',
+          data: createGeoJSONFeatures()
+        });
+
+        map.addLayer({
+          id: 'outbreaks-3d-layer',
+          type: 'fill-extrusion',
+          source: 'outbreaks-3d',
+          paint: {
+            'fill-extrusion-color': ['get', 'color'],
+            'fill-extrusion-height': ['get', 'height'],
+            'fill-extrusion-base': ['get', 'base'],
+            'fill-extrusion-opacity': 0.88
+          }
+        });
+
+        // Drone Vector Spline
+        map.addSource('drone-path', {
+          type: 'geojson',
+          data: {
+            type: 'Feature',
+            geometry: {
+              type: 'LineString',
+              coordinates: []
+            }
+          }
+        });
+
+        map.addLayer({
+          id: 'drone-path-layer',
+          type: 'line',
+          source: 'drone-path',
+          paint: {
+            'line-color': '#22d3ee',
+            'line-width': 2.5,
+            'line-dasharray': [2, 2]
+          }
+        });
+
+        map.on('click', 'outbreaks-3d-layer', (e) => {
+          const feature = e.features[0];
+          const target = activeSightings.find(s => s.id === feature.properties.id);
+          if (target) selectSighting(target, true);
+        });
+      }
+      render3DPins();
+      startDronePatrol();
+    }
+
+    map.on('load', setupLayers);
+
+    map.on('zoomend', () => {
+      if (map.getSource('outbreaks-3d')) {
+        map.getSource('outbreaks-3d').setData(createGeoJSONFeatures());
+      }
+    });
+
+    function render3DPins() {
+      markerElements.forEach(m => m.remove());
+      markerElements = [];
+
+      getFilteredSightings().forEach(s => {
+        const isSelected = s.id === currentSelectedSighting.id;
+        const el = document.createElement('div');
+        el.className = 'marker-3d-pin';
+        el.innerHTML = `
+          <div class="relative flex items-center justify-center">
+            <span class="absolute w-6 h-6 rounded-full ${isSelected ? 'bg-emerald-500/50' : 'bg-red-500/50'} animate-ping"></span>
+            <div class="w-4 h-4 rounded-full ${isSelected ? 'bg-emerald-400 border-2 border-white' : 'bg-red-500 border-2 border-white'} shadow-2xl"></div>
+          </div>
+        `;
+
+        el.addEventListener('click', () => selectSighting(s, true));
+
+        const popup = new maplibregl.Popup({ offset: 12, closeButton: false })
+          .setHTML(`<strong class="text-emerald-400">${s.name}</strong><br/><span class="text-slate-300 font-semibold">${s.location}</span><br/><span class="text-slate-400">Observed: Year ${s.year}</span>`);
+
+        const marker = new maplibregl.Marker({ element: el })
+          .setLngLat([s.lng, s.lat])
+          .setPopup(popup)
+          .addTo(map);
+
+        markerElements.push(marker);
+      });
+    }
+
+    // Dynamic Location-Specific IoT Probe Calculation
+    function updateLocationTelemetry(s) {
+      const latSeed = Math.abs(Math.sin(s.lat * 123.45));
+      const lngSeed = Math.abs(Math.cos(s.lng * 678.90));
+      
+      const moisture = (22 + (latSeed * 42)).toFixed(1);
+      const ph = (5.3 + (lngSeed * 2.4)).toFixed(1);
+      const temp = (16.5 + (latSeed * 17.5)).toFixed(1);
+      const spores = Math.round(250 + (s.score * 8.2) + (lngSeed * 180));
+      const clusterId = `#SN-${Math.abs(Math.round(s.lat * 100 + s.lng * 10)).toString().padStart(3, '0').slice(0, 3)}`;
+
+      document.getElementById('probe-cluster-id').innerText = clusterId;
+      document.getElementById('probe-moisture').innerText = `${moisture}%`;
+      document.getElementById('probe-ph').innerText = `${ph} pH`;
+      document.getElementById('probe-temp').innerText = `${temp}°C`;
+      document.getElementById('probe-spore').innerText = `${spores} / m³`;
+
+      document.getElementById('probe-moisture-sub').innerText = moisture > 40 ? "Saturated runoff zone" : "Moderate vegetative bed";
+      document.getElementById('probe-ph-sub').innerText = ph < 6.0 ? "Acidic soil profile" : "Neutral/alkaline soil";
+      document.getElementById('probe-temp-sub').innerText = temp > 25 ? `+${(temp - 24).toFixed(1)}°C thermal bias` : "Optimal canopy baseline";
+      document.getElementById('probe-spore-sub').innerText = spores > 700 ? "Active spore dispersal" : "Low spore concentration";
+
+      document.getElementById('probe-analysis-text').innerText = 
+        `Bioclimatic conditions at ${s.location} (${temp}°C ambient, ${moisture}% VWC) indicate ${moisture > 35 ? 'accelerated secondary germ emergence' : 'dormancy phase'} over the next 14 days.`;
+    }
+
+    function selectSighting(s, shouldFly = false) {
+      currentSelectedSighting = s;
+      
+      document.getElementById('species-name').innerText = s.name;
+      document.getElementById('species-common').innerText = `"${s.common}"`;
+      document.getElementById('species-category').innerText = s.category;
+      document.getElementById('species-score').innerText = `Score: ${s.score}`;
+      document.getElementById('col-height').innerText = `${(s.score * 250).toLocaleString()}m Altitude`;
+      document.getElementById('location-name').innerText = s.location || "Global Coordinates";
+      document.getElementById('biome-risk').innerText = s.biome;
+      document.getElementById('threat-pct').innerText = `${s.threatPct}%`;
+      document.getElementById('threat-bar').style.width = `${s.threatPct}%`;
+      document.getElementById('crop-loss-val').innerText = `$${s.cropLossMillions}M / year`;
+      document.getElementById('crop-bar').style.width = `${Math.min(s.threatPct, 100)}%`;
+
+      document.getElementById('radar-water').innerText = s.waterDist || "3.4 km";
+      document.getElementById('radar-agri').innerText = s.agriDist || "1.2 km";
+      document.getElementById('radar-park').innerText = s.parkDist || "8.5 km";
+
+      document.getElementById('phase-1').innerHTML = s.phases[0];
+      document.getElementById('phase-2').innerHTML = s.phases[1];
+      document.getElementById('phase-3').innerHTML = s.phases[2];
+
+      updateLocationTelemetry(s);
+      runSimulation();
+
+      if (map.getSource('outbreaks-3d')) {
+        map.getSource('outbreaks-3d').setData(createGeoJSONFeatures());
+      }
+      render3DPins();
+      startDronePatrol();
+
+      if (shouldFly) {
+        map.flyTo({
+          center: [s.lng, s.lat],
+          zoom: Math.max(map.getZoom(), 7.5),
+          pitch: 45,
+          bearing: -15,
+          speed: 1.2
+        });
+      }
+    }
+
+    // Animated 3D Drone Patrol Engine
+    function startDronePatrol() {
+      if (droneAnimationId) cancelAnimationFrame(droneAnimationId);
+      if (!isDroneActive) {
+        if (droneMarker) droneMarker.remove();
+        if (map.getSource('drone-path')) {
+          map.getSource('drone-path').setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: [] } });
+        }
+        return;
+      }
+
+      const s = currentSelectedSighting;
+      const radius = 0.045;
+      const steps = 60;
+      const pathCoordinates = [];
+
+      for (let i = 0; i <= steps; i++) {
+        const theta = (i / steps) * (2 * Math.PI);
+        pathCoordinates.push([
+          s.lng + (radius * 1.3 * Math.cos(theta)),
+          s.lat + (radius * 0.9 * Math.sin(theta))
+        ]);
+      }
+
+      if (map.getSource('drone-path')) {
+        map.getSource('drone-path').setData({
+          type: 'Feature',
+          geometry: {
+            type: 'LineString',
+            coordinates: pathCoordinates
+          }
+        });
+      }
+
+      if (!droneMarker) {
+        const el = document.createElement('div');
+        el.className = 'drone-marker';
+        el.innerHTML = `
+          <div class="relative flex items-center justify-center">
+            <span class="absolute w-8 h-8 rounded-full bg-cyan-400/40 animate-ping"></span>
+            <div class="p-1 bg-slate-900 border border-cyan-400 text-cyan-400 rounded-full shadow-lg">
+              <i data-lucide="navigation" class="w-3.5 h-3.5"></i>
+            </div>
+          </div>
+        `;
+        droneMarker = new maplibregl.Marker({ element: el }).setLngLat(pathCoordinates[0]).addTo(map);
+        lucide.createIcons();
+      }
+
+      let stepIndex = 0;
+      function animateDrone() {
+        if (!isDroneActive) return;
+        stepIndex = (stepIndex + 0.35) % steps;
+        const currentCoord = pathCoordinates[Math.floor(stepIndex)];
+        droneMarker.setLngLat(currentCoord);
+        droneAnimationId = requestAnimationFrame(animateDrone);
+      }
+      animateDrone();
+    }
+
+    function toggleDroneFlight() {
+      isDroneActive = !isDroneActive;
+      const btn = document.getElementById('btn-drone-toggle');
+      if (isDroneActive) {
+        btn.classList.replace('bg-slate-800', 'bg-cyan-600/30');
+        btn.classList.replace('text-slate-400', 'text-cyan-300');
+        document.getElementById('drone-status-header').innerHTML = '<span class="w-2 h-2 rounded-full bg-cyan-400 animate-ping"></span> Patrol Active (UAV-1)';
+      } else {
+        btn.classList.replace('bg-cyan-600/30', 'bg-slate-800');
+        btn.classList.replace('text-cyan-300', 'text-slate-400');
+        document.getElementById('drone-status-header').innerHTML = '<span class="w-2 h-2 rounded-full bg-slate-500"></span> UAV Standby';
+      }
+      startDronePatrol();
+    }
+
+    // Auto Globe Rotation
+    function spinGlobe() {
+      isSpinning = !isSpinning;
+      const btn = document.getElementById('btn-spin');
+      if (isSpinning) {
+        btn.innerText = "Stop Spin";
+        btn.classList.replace('bg-emerald-600', 'bg-amber-600');
+        function rotate() {
+          if (!isSpinning) return;
+          const center = map.getCenter();
+          center.lng += 0.3;
+          map.setCenter(center);
+          spinAnimationId = requestAnimationFrame(rotate);
+        }
+        rotate();
+      } else {
+        btn.innerText = "Auto Rotate";
+        btn.classList.replace('bg-amber-600', 'bg-emerald-600');
+        if (spinAnimationId) cancelAnimationFrame(spinAnimationId);
+      }
+    }
+
+    function resetOrientation() {
+      map.easeTo({ bearing: 0, pitch: 0, duration: 800 });
+    }
+
+    // Temporal Timeline Slider Handler
+    function handleTimelineChange(val) {
+      selectedYear = parseInt(val);
+      document.getElementById('timeline-year-label').innerText = `Year ${selectedYear} ${selectedYear === 2026 ? '(Live)' : '(Historical)'}`;
+      if (map.getSource('outbreaks-3d')) {
+        map.getSource('outbreaks-3d').setData(createGeoJSONFeatures());
+      }
+      render3DPins();
+    }
+
+    // Base Layer Switcher
+    function switchBaseLayer(mode) {
+      const btnSat = document.getElementById('btn-layer-sat');
+      const btnDark = document.getElementById('btn-layer-dark');
+
+      if (mode === 'satellite') {
+        map.setStyle(hybridSatelliteStyle);
+        btnSat.classList.replace('bg-slate-800', 'bg-emerald-600');
+        btnSat.classList.replace('text-slate-300', 'text-white');
+        btnDark.classList.replace('bg-emerald-600', 'bg-slate-800');
+        btnDark.classList.replace('text-white', 'text-slate-300');
+      } else {
+        map.setStyle(darkStyle);
+        btnDark.classList.replace('bg-slate-800', 'bg-emerald-600');
+        btnDark.classList.replace('text-slate-300', 'text-white');
+        btnSat.classList.replace('bg-emerald-600', 'bg-slate-800');
+        btnSat.classList.replace('text-white', 'text-slate-300');
+      }
+      map.once('style.load', setupLayers);
+    }
+
+    // Global GBIF API Query
+    async function searchGBIF() {
+      const query = document.getElementById('gbif-search-input').value.trim();
+      if (!query) return;
+
+      const searchBtn = document.getElementById('search-btn');
+      searchBtn.innerText = 'Scanning...';
+
+      try {
+        const speciesRes = await fetch(`https://api.gbif.org/v1/species/match?name=${encodeURIComponent(query)}`);
+        const speciesData = await speciesRes.json();
+
+        if (!speciesData.usageKey) {
+          alert("Species not recognized in global index.");
+          searchBtn.innerText = 'Scan Globe';
+          return;
+        }
+
+        const occRes = await fetch(`https://api.gbif.org/v1/occurrence/search?taxonKey=${speciesData.usageKey}&hasCoordinate=true&limit=40`);
+        const occData = await occRes.json();
+
+        if (occData.results && occData.results.length > 0) {
+          activeSightings = occData.results.map((r, index) => {
+            const locParts = [r.locality, r.stateProvince, r.country].filter(Boolean);
+            const locationStr = locParts.length > 0 ? locParts.join(', ') : `Lat: ${r.decimalLatitude.toFixed(2)}, Lng: ${r.decimalLongitude.toFixed(2)}`;
+
+            return {
+              id: `gbif-${index}`,
+              year: r.year || (2015 + (index % 12)),
+              lat: r.decimalLatitude,
+              lng: r.decimalLongitude,
+              location: locationStr,
+              name: r.scientificName || speciesData.scientificName,
+              common: r.vernacularName || query,
+              category: r.kingdom || "Organism",
+              score: Math.floor(Math.random() * 25) + 70,
+              growth: "Satellite Tracked Vector",
+              biome: r.continent || r.country || "Montane Basin",
+              threatPct: Math.floor(Math.random() * 30) + 65,
+              cropLossMillions: parseFloat((Math.random() * 3 + 0.5).toFixed(2)),
+              density: "Active Canopy Cluster",
+              waterDist: `${(Math.random() * 8 + 1).toFixed(1)} km`,
+              agriDist: `${(Math.random() * 5 + 0.5).toFixed(1)} km`,
+              parkDist: `${(Math.random() * 15 + 2).toFixed(1)} km`,
+              phases: [
+                `<strong>Phase 1 (Coordinate Fix):</strong> Confirmed at ${locationStr} (Lat: ${r.decimalLatitude.toFixed(3)}, Lng: ${r.decimalLongitude.toFixed(3)}).`,
+                `<strong>Phase 2 (Aerial Biocontrol):</strong> Dispatch autonomous UAV containment perimeter.`,
+                `<strong>Phase 3 (Dispatch):</strong> Relay telemetry records to regional biological control units.`
+              ]
+            };
+          });
+
+          selectSighting(activeSightings[0], false);
+
+          const bounds = new maplibregl.LngLatBounds();
+          activeSightings.forEach(s => bounds.extend([s.lng, s.lat]));
+
+          map.fitBounds(bounds, {
+            padding: { top: 80, bottom: 80, left: 80, right: 380 },
+            pitch: 0,
+            bearing: 0,
+            maxZoom: 5,
+            duration: 2000
+          });
+        } else {
+          alert("No georeferenced satellite coordinates found.");
+        }
+      } catch (err) {
+        console.error("GBIF Fetch Error:", err);
+      } finally {
+        searchBtn.innerText = 'Scan Globe';
+      }
+    }
+
+    function updateForecast(horizon) {
+      document.querySelectorAll('.forecast-btn').forEach(btn => {
+        btn.classList.remove('bg-emerald-600', 'text-white');
+        btn.classList.add('bg-slate-800', 'text-slate-300');
+      });
+      document.getElementById(`btn-${horizon}`).classList.remove('bg-slate-800', 'text-slate-300');
+      document.getElementById(`btn-${horizon}`).classList.add('bg-emerald-600', 'text-white');
+
+      const multiplier = horizon === 'current' ? 1 : horizon === '1yr' ? 1.4 : 2.2;
+      
+      if (map.getSource('outbreaks-3d')) {
+        const data = createGeoJSONFeatures();
+        data.features.forEach(f => f.properties.height *= multiplier);
+        map.getSource('outbreaks-3d').setData(data);
+      }
+    }
+
+    // Topographical Stress Multiplier & Vector Projection
+    function runSimulation() {
+      const temp = parseFloat(document.getElementById('temp-slider').value);
+      const precip = parseInt(document.getElementById('precip-slider').value);
+
+      document.getElementById('temp-val').innerText = `+${temp.toFixed(1)}°C`;
+      document.getElementById('precip-val').innerText = `${precip >= 0 ? '+' : ''}${precip}%`;
+
+      const addedHeight = Math.round(temp * 4500);
+      const calculatedLoss = (currentSelectedSighting.cropLossMillions * (1 + (temp * 0.22) + (precip * 0.005))).toFixed(2);
+
+      document.getElementById('sim-height').innerText = `+${addedHeight}m Gain`;
+      document.getElementById('sim-loss').innerText = `$${calculatedLoss}M / yr`;
+
+      if (map.getSource('outbreaks-3d')) {
+        const data = createGeoJSONFeatures();
+        data.features.forEach(f => f.properties.height += addedHeight);
+        map.getSource('outbreaks-3d').setData(data);
+      }
+    }
+
+    function resetSimulation() {
+      document.getElementById('temp-slider').value = 0;
+      document.getElementById('precip-slider').value = 0;
+      runSimulation();
+    }
+
+    function switchTab(tab) {
+      ['profile', 'telemetry', 'simulator', 'mitigation'].forEach(t => {
+        document.getElementById(`panel-${t}`).classList.add('hidden');
+        document.getElementById(`tab-${t}`).classList.remove('border-emerald-500', 'text-emerald-400', 'bg-slate-800/40');
+        document.getElementById(`tab-${t}`).classList.add('border-transparent', 'text-slate-400');
+      });
+      document.getElementById(`panel-${tab}`).classList.remove('hidden');
+      document.getElementById(`tab-${tab}`).classList.add('border-emerald-500', 'text-emerald-400', 'bg-slate-800/40');
+      document.getElementById(`tab-${tab}`).classList.remove('border-transparent', 'text-slate-400');
+    }
+
+    function handleImageClassifier(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      document.getElementById('ai-upload-placeholder').classList.add('hidden');
+      document.getElementById('ai-loading').classList.remove('hidden');
+
+      setTimeout(() => {
+        document.getElementById('ai-loading').classList.add('hidden');
+        document.getElementById('ai-upload-placeholder').classList.remove('hidden');
+
+        document.getElementById('input-species').value = "Japanese Knotweed (Reynoutria japonica)";
+        document.getElementById('input-density').value = "Severe";
+      }, 1000);
+    }
+
+    function toggleSightingsModal() {
+      document.getElementById('modal').classList.toggle('hidden');
+    }
+
+    function handleFormSubmit(e) {
+      e.preventDefault();
+      const name = document.getElementById('input-species').value;
+      const lat = parseFloat(document.getElementById('input-lat').value);
+      const lng = parseFloat(document.getElementById('input-lng').value);
+      const density = document.getElementById('input-density').value;
+
+      const newSighting = {
+        id: `user-${Date.now()}`,
+        year: 2026,
+        lat,
+        lng,
+        location: "User Field Observation Site",
+        name,
+        common: "Field Reported Specimen",
+        category: "Bio-Invasive Alert",
+        score: 92,
+        growth: "Fast Expanding",
+        biome: "Terrain Disturbed Corridor",
+        threatPct: 85,
+        cropLossMillions: 1.8,
+        density,
+        waterDist: "1.9 km",
+        agriDist: "0.8 km",
+        parkDist: "4.5 km",
+        phases: [
+          "<strong>Phase 1 (Quarantine):</strong> Isolate identified area perimeter immediately.",
+          "<strong>Phase 2 (Treatment):</strong> Autonomous drone dispersion of bio-inhibitors.",
+          "<strong>Phase 3 (Reporting):</strong> File incident ID in regional wildlife tracking database."
+        ]
+      };
+
+      activeSightings.unshift(newSighting);
+      selectSighting(newSighting, true);
+      toggleSightingsModal();
+      document.getElementById('sighting-form').reset();
+    }
+
+    // PDF Dispatch Brief Generator
+    function downloadPDFReport() {
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF();
+      const s = currentSelectedSighting;
+
+      doc.setFillColor(15, 23, 42);
+      doc.rect(0, 0, 210, 30, "F");
+
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(16);
+      doc.setTextColor(255, 255, 255);
+      doc.text("ECOGUARD 4D - GLOBE THREAT INCIDENT REPORT", 14, 18);
+
+      doc.setFontSize(9);
+      doc.setFont("helvetica", "normal");
+      doc.setTextColor(148, 163, 184);
+      doc.text(`Generated: ${new Date().toISOString()}`, 14, 25);
+
+      doc.setTextColor(15, 23, 42);
+      doc.setFontSize(14);
+      doc.setFont("helvetica", "bold");
+      doc.text(`Target Taxon: ${s.name}`, 14, 45);
+
+      doc.setFontSize(10);
+      doc.setFont("helvetica", "normal");
+      doc.text(`Identified Region: ${s.location || "Global Coordinates"} (Year ${s.year})`, 14, 53);
+      doc.text(`Category: ${s.category} | Threat Score: ${s.score}/100 | Severity: ${s.density}`, 14, 60);
+      doc.text(`Proximity Radar: Water: ${s.waterDist} | Agri: ${s.agriDist} | Reserve: ${s.parkDist}`, 14, 67);
+      doc.text(`GPS Coordinates: Latitude ${s.lat.toFixed(5)}, Longitude ${s.lng.toFixed(5)}`, 14, 74);
+      doc.text(`Impact Estimates: ${s.threatPct}% native biodiversity loss | $${s.cropLossMillions}M economic risk`, 14, 81);
+
+      doc.setDrawColor(203, 213, 225);
+      doc.line(14, 87, 196, 87);
+
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(12);
+      doc.text("Actionable Containment & Drone Dispatch Protocols:", 14, 97);
+
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(10);
+      let yOffset = 107;
+      s.phases.forEach((phase, i) => {
+        const plainText = phase.replace(/<\/?[^>]+(>|$)/g, "");
+        const lines = doc.splitTextToSize(`${i + 1}. ${plainText}`, 175);
+        doc.text(lines, 14, yOffset);
+        yOffset += (lines.length * 6) + 4;
+      });
+
+      doc.save(`EcoGuard_Globe_Report_${s.name.split(' ')[0]}.pdf`);
+    }
+
+    // Initialize View
+    selectSighting(activeSightings[0]);
+  </script>
+</body>
+</html>
